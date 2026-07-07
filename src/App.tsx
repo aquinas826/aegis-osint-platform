@@ -254,6 +254,10 @@ export default function App() {
     try {
       const res = await fetch('/api/history');
       if (res.ok) {
+        const contentType = res.headers.get('content-type');
+        if (!contentType || !contentType.includes('application/json')) {
+          throw new Error('API server did not return JSON.');
+        }
         const data = await res.json();
         setHistory(data);
       } else {
@@ -285,12 +289,17 @@ export default function App() {
         throw new Error('API server returned error status code. Triggering client fallback.');
       }
 
+      const contentType = res.headers.get('content-type');
+      if (!contentType || !contentType.includes('application/json')) {
+        throw new Error('API server did not return JSON. Triggering client fallback.');
+      }
+
       const data: ReconResult = await res.json();
       setResult(data);
 
       // Save to server history list
       try {
-        await fetch('/api/history', {
+        const postRes = await fetch('/api/history', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -299,7 +308,12 @@ export default function App() {
             threatLevel: data.risk.threatLevel
           })
         });
-        fetchHistory();
+        const postContentType = postRes.headers.get('content-type');
+        if (postRes.ok && postContentType && postContentType.includes('application/json')) {
+          fetchHistory();
+        } else {
+          saveLocalHistory(data.email, data.risk.overallScore, data.risk.threatLevel);
+        }
       } catch (e) {
         saveLocalHistory(data.email, data.risk.overallScore, data.risk.threatLevel);
       }
