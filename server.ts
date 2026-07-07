@@ -20,7 +20,14 @@ function getAi(): any {
     if (!key) {
       console.warn('GEMINI_API_KEY is not defined. Falling back to rule-based fallback generators.');
     } else {
-      aiClient = new GoogleGenAI({ apiKey: key });
+      aiClient = new GoogleGenAI({
+        apiKey: key,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          }
+        }
+      });
     }
   }
   return aiClient;
@@ -670,7 +677,7 @@ Generate a structured JSON output conforming EXACTLY to the provided response sc
     for (let attempt = 1; attempt <= retries; attempt++) {
       try {
         response = await ai.models.generateContent({
-          model: 'gemini-2.5-flash',
+          model: 'gemini-3.5-flash',
           contents: prompt,
           config: {
             responseMimeType: 'application/json',
@@ -681,8 +688,26 @@ Generate a structured JSON output conforming EXACTLY to the provided response sc
         break;
       } catch (err: any) {
         lastError = err;
-        const errMsg = String(err?.message || err || '').toLowerCase();
-        const isQuotaError = err?.status === 429 || err?.code === 429 || errMsg.includes('429') || errMsg.includes('quota') || errMsg.includes('resource_exhausted') || errMsg.includes('limit exceeded');
+        const errMsg = String(err?.message || err?.statusText || err || '').toLowerCase();
+        const errStringified = JSON.stringify(err || {}).toLowerCase();
+        
+        const isQuotaError = 
+          err?.status === 429 || 
+          err?.statusCode === 429 || 
+          err?.code === 429 || 
+          err?.error?.code === 429 ||
+          errMsg.includes('429') || 
+          errMsg.includes('quota') || 
+          errMsg.includes('resource_exhausted') || 
+          errMsg.includes('limit_exceeded') || 
+          errMsg.includes('limit exceeded') ||
+          errMsg.includes('too many requests') ||
+          errMsg.includes('exhausted') ||
+          errMsg.includes('rate_limit') ||
+          errMsg.includes('rate limit') ||
+          errStringified.includes('429') ||
+          errStringified.includes('quota') ||
+          errStringified.includes('resource_exhausted');
         
         if (isQuotaError) {
           console.warn(`[Gemini API Server-Recon] Quota limits or rate limit reached (429). Instantly falling back to high-fidelity deterministic OSINT engine.`);
