@@ -1,0 +1,6 @@
+{
+  "name": "Aegis OSINT Platform",
+  "description": "Professional Email Reconnaissance and Defensive OSINT Platform for authorized security assessments.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
