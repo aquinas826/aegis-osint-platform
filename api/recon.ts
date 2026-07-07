@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 import crypto from 'crypto';
 
 // In-Memory simple short-term cache for serverless invocation reuse
@@ -182,90 +182,166 @@ export default async function handler(req: any, res: any) {
     const prompt = `Perform an advanced, highly realistic, professional cybersecurity intelligence synthesis & email reconnaissance profile on: "${targetEmail}".
 We are assessing defenses, SPF, DKIM, DMARC configuration, breach history simulation, digital footprinting, company profiles, DNS records, security posture risk rating, and realistic indicators of compromise (IOCs).
 
-Generate a structured JSON output conforming EXACTLY to this TypeScript interface:
-\`\`\`typescript
-interface DnsRecord {
-  type: 'MX' | 'SPF' | 'DKIM' | 'DMARC' | 'A' | 'NS' | 'TXT';
-  status: 'valid' | 'missing' | 'warning' | 'error';
-  value: string;
-  description: string;
-}
+CRITICAL DETERMINISM MANDATE: Your output MUST be completely deterministic based on the target email address. Use the characters, length, and domain of the target email to calculate and generate consistent risk scores, technologies, DNS statuses, breach list entries, and timelines. The same target email MUST always return the exact same values, scores, and details in your generated JSON.
 
-interface BreachData {
-  name: string;
-  source: string;
-  leakDate: string;
-  compromisedData: string[];
-  severity: 'critical' | 'high' | 'medium' | 'low';
-  description: string;
-}
+Generate a structured JSON output conforming EXACTLY to the provided response schema. Avoid making up fake services; use authorized APIs like HaveIBeenPwned, SecurityTrails, VirusTotal, Shodan, Censys, AlienVault as reference points. Ensure all values look highly realistic, detailed, professional and conform fully to the threat model. Use real timestamps for the timeline.`;
 
-interface SecurityHeader {
-  name: string;
-  status: 'configured' | 'missing' | 'warning';
-  value: string;
-  recommendation: string;
-}
+    // Define strict response schema to completely prevent SyntaxErrors
+    const responseSchema = {
+      type: Type.OBJECT,
+      properties: {
+        email: { type: Type.STRING },
+        domain: { type: Type.STRING },
+        localPart: { type: Type.STRING },
+        syntaxValid: { type: Type.BOOLEAN },
+        isDisposable: { type: Type.BOOLEAN },
+        gravatar: {
+          type: Type.OBJECT,
+          properties: {
+            exists: { type: Type.BOOLEAN },
+            url: { type: Type.STRING },
+            displayName: { type: Type.STRING }
+          },
+          required: ["exists", "url", "displayName"]
+        },
+        dns: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              type: { type: Type.STRING, description: "Must be MX, SPF, DKIM, DMARC, A, NS, or TXT" },
+              status: { type: Type.STRING, description: "Must be valid, missing, warning, or error" },
+              value: { type: Type.STRING },
+              description: { type: Type.STRING }
+            },
+            required: ["type", "status", "value", "description"]
+          }
+        },
+        breaches: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              name: { type: Type.STRING },
+              source: { type: Type.STRING },
+              leakDate: { type: Type.STRING },
+              compromisedData: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING }
+              },
+              severity: { type: Type.STRING, description: "Must be critical, high, medium, or low" },
+              description: { type: Type.STRING }
+            },
+            required: ["name", "source", "leakDate", "compromisedData", "severity", "description"]
+          }
+        },
+        headers: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              name: { type: Type.STRING },
+              status: { type: Type.STRING, description: "Must be configured, missing, or warning" },
+              value: { type: Type.STRING },
+              recommendation: { type: Type.STRING }
+            },
+            required: ["name", "status", "value", "recommendation"]
+          }
+        },
+        timeline: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              id: { type: Type.STRING },
+              source: { type: Type.STRING },
+              type: { type: Type.STRING },
+              timestamp: { type: Type.STRING },
+              risk: { type: Type.STRING, description: "Must be CRITICAL, HIGH, MEDIUM, LOW, or INFO" },
+              description: { type: Type.STRING }
+            },
+            required: ["id", "source", "type", "timestamp", "risk", "description"]
+          }
+        },
+        company: {
+          type: Type.OBJECT,
+          properties: {
+            name: { type: Type.STRING },
+            industry: { type: Type.STRING },
+            estimatedEmployees: { type: Type.STRING },
+            headquarters: { type: Type.STRING },
+            technologies: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING }
+            },
+            domainAge: { type: Type.STRING },
+            registrar: { type: Type.STRING },
+            whoisRaw: { type: Type.STRING }
+          },
+          required: ["name", "industry", "estimatedEmployees", "headquarters", "technologies", "domainAge", "registrar", "whoisRaw"]
+        },
+        risk: {
+          type: Type.OBJECT,
+          properties: {
+            overallScore: { type: Type.INTEGER },
+            confidenceScore: { type: Type.INTEGER },
+            threatLevel: { type: Type.STRING, description: "Must be Critical, High, Medium, Low, or Clean" },
+            summary: { type: Type.STRING },
+            recommendations: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING }
+            },
+            iocs: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  type: { type: Type.STRING },
+                  value: { type: Type.STRING },
+                  status: { type: Type.STRING, description: "Must be Malicious, Suspicious, or Neutral" }
+                },
+                required: ["type", "value", "status"]
+              }
+            }
+          },
+          required: ["overallScore", "confidenceScore", "threatLevel", "summary", "recommendations", "iocs"]
+        },
+        timestamp: { type: Type.STRING }
+      },
+      required: [
+        "email", "domain", "localPart", "syntaxValid", "isDisposable", "gravatar",
+        "dns", "breaches", "headers", "timeline", "company", "risk", "timestamp"
+      ]
+    };
 
-interface TimelineEvent {
-  id: string;
-  source: string;
-  type: string;
-  timestamp: string;
-  risk: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'INFO';
-  description: string;
-}
-
-interface CompanyInfo {
-  name: string;
-  industry: string;
-  estimatedEmployees: string;
-  headquarters: string;
-  technologies: string[];
-  domainAge: string;
-  registrar: string;
-  whoisRaw: string;
-}
-
-interface RiskAnalysis {
-  overallScore: number;
-  confidenceScore: number;
-  threatLevel: 'Critical' | 'High' | 'Medium' | 'Low' | 'Clean';
-  summary: string;
-  recommendations: string[];
-  iocs: { type: string; value: string; status: 'Malicious' | 'Suspicious' | 'Neutral' }[];
-}
-
-interface ReconResult {
-  email: string;
-  domain: string;
-  localPart: string;
-  syntaxValid: boolean;
-  isDisposable: boolean;
-  gravatar: {
-    exists: boolean;
-    url: string | null;
-    displayName: string | null;
-  };
-  dns: DnsRecord[];
-  breaches: BreachData[];
-  headers: SecurityHeader[];
-  timeline: TimelineEvent[];
-  company: CompanyInfo;
-  risk: RiskAnalysis;
-  timestamp: string;
-}
-\`\`\`
-
-Return ONLY the raw JSON block without markdown formatting or surrounding text, ready for JSON.parse. Avoid making up fake services; use authorized APIs like HaveIBeenPwned, SecurityTrails, VirusTotal, Shodan, Censys, AlienVault as reference points. Ensure all values look highly realistic, detailed, professional and conform fully to the threat model. Use real timestamps for the timeline.`;
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json'
+    // Retry wrapper for handling transient 503 unavailability
+    let response;
+    const retries = 3;
+    let lastError: any = null;
+    for (let attempt = 1; attempt <= retries; attempt++) {
+      try {
+        response = await ai.models.generateContent({
+          model: 'gemini-3.5-flash',
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema,
+            temperature: 0.0
+          }
+        });
+        break; // break if successful
+      } catch (err: any) {
+        lastError = err;
+        console.warn(`[Gemini API API-Recon] Attempt ${attempt} failed with: ${err.message || err}. Retrying in ${attempt * 1000}ms...`);
+        if (attempt < retries) {
+          await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+        }
       }
-    });
+    }
+
+    if (!response) {
+      throw lastError || new Error('Failed to generate content after retries');
+    }
 
     const aiText = response.text || '';
     const cleanJson = aiText.replace(/```json/g, '').replace(/```/g, '').trim();

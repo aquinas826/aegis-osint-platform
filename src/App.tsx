@@ -270,12 +270,29 @@ export default function App() {
   };
 
   const handleScan = async (emailToScan?: string) => {
-    const email = emailToScan || targetEmail;
+    const email = (emailToScan || targetEmail).trim();
     if (!email || !email.includes('@')) {
       setErrorMsg('Please enter a valid email address with an @ symbol.');
       return;
     }
     setErrorMsg(null);
+
+    // Check client-side cache first to be perfectly consistent and reproducible
+    const cacheKey = `aegis_res_v2_${email.toLowerCase()}`;
+    const cached = localStorage.getItem(cacheKey);
+    if (cached) {
+      try {
+        const parsed = JSON.parse(cached);
+        setResult(parsed);
+        setTargetEmail(email);
+        // Also ensure it is saved to the history list
+        saveLocalHistory(parsed.email, parsed.risk.overallScore, parsed.risk.threatLevel);
+        return;
+      } catch (e) {
+        console.warn('Cache corrupted, refetching...', e);
+      }
+    }
+
     setLoading(true);
 
     try {
@@ -296,6 +313,7 @@ export default function App() {
 
       const data: ReconResult = await res.json();
       setResult(data);
+      localStorage.setItem(cacheKey, JSON.stringify(data));
 
       // Save to server history list
       try {
@@ -322,6 +340,7 @@ export default function App() {
       console.warn('[Aegis Native Fallback] Backend server connection error. Executing offline client-side OSINT synthesis...', err);
       const data = generateClientSideResult(email);
       setResult(data);
+      localStorage.setItem(cacheKey, JSON.stringify(data));
       saveLocalHistory(data.email, data.risk.overallScore, data.risk.threatLevel);
     } finally {
       setLoading(false);
